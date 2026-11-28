@@ -1,1 +1,264 @@
 
+name: Construire FC design
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.9'
+          cache-provider: basic
+
+      - name: Creer le projet
+        run: |
+          mkdir -p app/src/main/java/com/fcdesign/app
+          cat > settings.gradle.kts <<'FIN'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "FCdesign"
+          include(":app")
+          FIN
+          cat > gradle.properties <<'FIN'
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2g
+          FIN
+          cat > app/build.gradle.kts <<'FIN'
+          plugins {
+              id("com.android.application") version "8.7.3"
+              id("org.jetbrains.kotlin.android") version "2.0.21"
+          }
+
+          android {
+              namespace = "com.fcdesign.app"
+              compileSdk = 35
+
+              defaultConfig {
+                  applicationId = "com.fcdesign.app"
+                  minSdk = 24
+                  targetSdk = 35
+                  versionCode = 1
+                  versionName = "0.1"
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+
+          dependencies {
+              implementation("androidx.activity:activity-ktx:1.9.3")
+          }
+          FIN
+          cat > app/src/main/AndroidManifest.xml <<'FIN'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.TTS_SERVICE" />
+                  </intent>
+              </queries>
+              <application
+                  android:label="FC design"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          FIN
+          cat > app/src/main/java/com/fcdesign/app/MainActivity.kt <<'FIN'
+          package com.fcdesign.app
+
+          import android.net.Uri
+          import android.os.Bundle
+          import android.speech.tts.TextToSpeech
+          import android.view.Gravity
+          import android.view.View
+          import android.widget.Button
+          import android.widget.EditText
+          import android.widget.FrameLayout
+          import android.widget.ImageView
+          import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.TextView
+          import android.widget.Toast
+          import androidx.activity.ComponentActivity
+          import androidx.activity.result.PickVisualMediaRequest
+          import androidx.activity.result.contract.ActivityResultContracts
+          import java.util.Locale
+
+          class MainActivity : ComponentActivity() {
+
+              private lateinit var photo: ImageView
+              private lateinit var saisie: EditText
+              private lateinit var legende: TextView
+              private lateinit var infoMusique: TextView
+
+              private var photoUri: Uri? = null
+              private var musiqueUri: Uri? = null
+              private var voix: TextToSpeech? = null
+              private var voixPrete = false
+
+              private val choisirPhoto =
+                  registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                      if (uri != null) {
+                          photoUri = uri
+                          photo.setImageURI(uri)
+                      }
+                  }
+
+              private val choisirMusique =
+                  registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                      if (uri != null) {
+                          musiqueUri = uri
+                          infoMusique.text = "Musique choisie"
+                      }
+                  }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+
+                  voix = TextToSpeech(this) { statut ->
+                      if (statut == TextToSpeech.SUCCESS) {
+                          val resultat = voix?.setLanguage(Locale.FRANCE)
+                          voixPrete = resultat != TextToSpeech.LANG_MISSING_DATA &&
+                              resultat != TextToSpeech.LANG_NOT_SUPPORTED
+                      }
+                  }
+
+                  val marge = (16 * resources.displayMetrics.density).toInt()
+                  val hauteurImage = (300 * resources.displayMetrics.density).toInt()
+
+                  val colonne = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(marge, marge, marge, marge)
+                  }
+
+                  // Logo texte
+                  colonne.addView(TextView(this).apply {
+                      text = "FC design"
+                      textSize = 32f
+                      gravity = Gravity.CENTER
+                      setPadding(0, 0, 0, marge)
+                  })
+
+                  // Aperçu : la photo avec le texte par-dessus
+                  photo = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+                  legende = TextView(this).apply {
+                      textSize = 22f
+                      gravity = Gravity.CENTER
+                      setTextColor(0xFFFFFFFF.toInt())
+                      setShadowLayer(8f, 0f, 0f, 0xFF000000.toInt())
+                      setPadding(marge, marge, marge, marge)
+                  }
+                  val apercu = FrameLayout(this).apply {
+                      setBackgroundColor(0xFF222222.toInt())
+                      clipChildren = true
+                      clipToOutline = true
+                      outlineProvider = android.view.ViewOutlineProvider.BOUNDS
+                      addView(photo, FrameLayout.LayoutParams(-1, -1))
+                      addView(legende, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+                  }
+                  colonne.addView(apercu, LinearLayout.LayoutParams(-1, hauteurImage))
+
+                  colonne.addView(bouton("Choisir une photo") {
+                      choisirPhoto.launch(
+                          PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                      )
+                  })
+
+                  saisie = EditText(this).apply { hint = "Écrivez votre texte" }
+                  colonne.addView(saisie)
+
+                  colonne.addView(bouton("Écouter le texte") {
+                      val texte = saisie.text.toString()
+                      when {
+                          texte.isBlank() -> message("Écrivez d'abord un texte")
+                          !voixPrete -> message("Voix française non disponible")
+                          else -> voix?.speak(texte, TextToSpeech.QUEUE_FLUSH, null, "texte")
+                      }
+                  })
+
+                  colonne.addView(bouton("Choisir une musique") { choisirMusique.launch("audio/*") })
+                  infoMusique = TextView(this).apply { text = "Aucune musique" }
+                  colonne.addView(infoMusique)
+
+                  colonne.addView(bouton("Voir le mouvement") { animer() })
+
+                  setContentView(ScrollView(this).apply {
+                      fitsSystemWindows = true
+                      addView(colonne)
+                  })
+              }
+
+              private fun bouton(titre: String, action: (View) -> Unit) = Button(this).apply {
+                  text = titre
+                  setOnClickListener(action)
+              }
+
+              private fun message(texte: String) =
+                  Toast.makeText(this, texte, Toast.LENGTH_SHORT).show()
+
+              // Zoom et déplacement lents sur la photo
+              private fun animer() {
+                  if (photoUri == null) {
+                      message("Choisissez d'abord une photo")
+                      return
+                  }
+                  legende.text = saisie.text.toString()
+                  photo.animate().cancel()
+                  photo.scaleX = 1f
+                  photo.scaleY = 1f
+                  photo.translationX = 0f
+                  photo.animate()
+                      .scaleX(1.3f)
+                      .scaleY(1.3f)
+                      .translationX(photo.width * 0.08f)
+                      .setDuration(6000)
+                      .start()
+              }
+
+              override fun onDestroy() {
+                  voix?.shutdown()
+                  super.onDestroy()
+              }
+          }
+          FIN
+
+      - name: Construire l'application
+        run: gradle assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: FC-design-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
